@@ -12,7 +12,7 @@ qgisMinimumVersion=3.0
 qgisMaximumVersion=4.99
 supportsQt6=True
 description=Create layer from clipboard data
-version=0.13
+version=0.40
 author=Jorge Almaraz
 email=jalmmor@gmail.com
 
@@ -26,7 +26,7 @@ repository=https://github.com/jalmmor/layerfromclipboard
 
 # Uncomment the following line and add your changelog:
 changelog=
-  Version 0.13
+  Version 0.40
     -Compatible with QGIS 4 (Qt6)
     -Paste HTML tables (spreadsheets, web browsers)
     -Quoted fields in delimited text
