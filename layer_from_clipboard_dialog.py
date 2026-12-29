@@ -14,12 +14,23 @@
 import os, sys, traceback
 
 from qgis.PyQt import uic
-from qgis.PyQt.QtCore import (QVariant, QItemSelectionModel, QItemSelection)
+from qgis.PyQt.QtCore import (QItemSelectionModel, QItemSelection)
 from qgis.PyQt.QtWidgets import (QApplication, QDialog, QStyledItemDelegate, QComboBox, QMessageBox)
 
-from qgis.core import (QgsProject, QgsVectorLayer, QgsFeature, QgsField, QgsGeometry, QgsPointXY)
+from qgis.core import (Qgis, QgsProject, QgsVectorLayer, QgsFeature, QgsField, QgsGeometry, QgsPointXY)
 
-from .cbdatamodel import (CbDataModel, Field, ConvertError)
+from .cbdatamodel import (CbDataModel, Field, ConvertError, rows_from_html)
+
+# QgsField accepts QMetaType.Type since QGIS 3.38; QVariant.Type is gone in Qt6
+if Qgis.QGIS_VERSION_INT >= 33800:
+    from qgis.PyQt.QtCore import QMetaType
+    _T = QMetaType.Type
+    FIELD_TYPES = {Field.STRING: _T.QString, Field.INTEGER: _T.Int, Field.INTEGER64: _T.LongLong,
+                   Field.DOUBLE: _T.Double, Field.DATE: _T.QDate, Field.BOOLEAN: _T.Bool}
+else:
+    from qgis.PyQt.QtCore import QVariant
+    FIELD_TYPES = {Field.STRING: QVariant.String, Field.INTEGER: QVariant.Int, Field.INTEGER64: QVariant.LongLong,
+                   Field.DOUBLE: QVariant.Double, Field.DATE: QVariant.Date, Field.BOOLEAN: QVariant.Bool}
 
 FORM_CLASS, _ = uic.loadUiType(os.path.join(
     os.path.dirname(__file__), 'layer_from_clipboard_dialog_base.ui'))
@@ -34,22 +45,18 @@ class LayerFromClipboardDialog(QDialog, FORM_CLASS):
         self.btCreate.clicked.connect(self.create_layer)
         self.gbGeom.toggled.connect(self.updateControls)
         self.cb_crs.setCrs(QgsProject.instance().crs())  # .authid()
+        self.cb_useHtml.toggled.connect(self.optionsChanged)
         self.model = None
-        self.tableView.setItemDelegate(FieldTypeDelegate())
+        self._clip_text = None
+        self._clip_rows = None
+        self._default_layer_name = self.ed_layerName.text()
+        self.tableView.setItemDelegate(FieldTypeDelegate(self.tableView))
     def warning(self,msg):
         QMessageBox.warning(self, self.tr(u'Paste from clipboard'), msg)
 
     def optionsChanged(self):
-        if self.model:
-            try:
-                self.model.parseText(separators=self.__get_separators(),
-                                     decimal_point=',' if self.cb_decimalSep.isChecked() else '.',
-                                     header_at_first=self.cb_firstRecord.isChecked()
-                                     )
-
-            except Exception as e:
-                self.warning( str(e))
-        self.updateControls()
+        if self._clip_text is not None:
+            self.build_model()
 
     def updateControls(self):
         if not self.model:
@@ -92,19 +99,30 @@ class LayerFromClipboardDialog(QDialog, FORM_CLASS):
             sep.append(' ')
         if len(self.le_separator.text()) > 0:
             sep.append(self.le_separator.text())
-        return '|'.join(sep)
+        return sep
 
     def paste_from_clipboard(self):
-        text = QApplication.clipboard().text()
-        sep = self.__get_separators()
+        clipboard = QApplication.clipboard()
+        mime = clipboard.mimeData()
+        self._clip_text = clipboard.text()
+        self._clip_rows = rows_from_html(mime.html()) if mime is not None and mime.hasHtml() else None
+        self.cb_useHtml.setEnabled(self._clip_rows is not None)
+        self.build_model()
+
+    def build_model(self):
+        rows = self._clip_rows if self.cb_useHtml.isChecked() else None
+        # separators don't apply to an html table
+        self.groupBox.setEnabled(rows is None)
         try:
-            self.model = CbDataModel(text,
-                                     separators=sep,
+            self.model = CbDataModel(self._clip_text,
+                                     rows=rows,
+                                     separators=self.__get_separators(),
                                      decimal_point=',' if self.cb_decimalSep.isChecked() else '.',
                                      header_at_first=self.cb_firstRecord.isChecked()
                                      )
         except Exception as e:
-            self.warning( str(e))
+            self.model = None
+            self.warning(str(e))
         self.tableView.setModel(self.model)
         self.updateControls()
 
@@ -115,24 +133,21 @@ class LayerFromClipboardDialog(QDialog, FORM_CLASS):
         url = "Point?crs=" + crs_authid if crs_authid else "None"
         layer = QgsVectorLayer(url, layer_name, "memory")
         dp = layer.dataProvider()
-        field_types = (QVariant.String, QVariant.Int, QVariant.Double)
-        attr = [QgsField(field.name, field_types[field.data_type]) for field in self.model.get_fields() if
-                field.data_type < 3]
+        attr = [QgsField(field.name, FIELD_TYPES[field.data_type]) for field in fields
+                if field.data_type != Field.SKIP]
         dp.addAttributes(attr)
         layer.updateFields()
-        if has_geom:
-            for row in data:
-                fet = QgsFeature()
-                xy=row[-1]
-                point = QgsPointXY(xy[0],xy[1])
-                fet.setGeometry(QgsGeometry.fromPointXY(point))
-                fet.setAttributes(row[:-1])  # if has geom exlude coordinates data
-                dp.addFeatures([fet])
-        else:
-            for row in data:
-                fet = QgsFeature()
-                fet.setAttributes(row) # if has geom exlude coordinates data
-                dp.addFeatures([fet])
+        features = []
+        for row in data:
+            fet = QgsFeature()
+            if has_geom:
+                x, y = row[-1]
+                fet.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(x, y)))
+                fet.setAttributes(row[:-1])  # exclude the coordinates tuple
+            else:
+                fet.setAttributes(row)
+            features.append(fet)
+        dp.addFeatures(features)
         layer.updateExtents()
         QgsProject.instance().addMapLayer(layer)
 
@@ -143,8 +158,8 @@ class LayerFromClipboardDialog(QDialog, FORM_CLASS):
             x_field = self.cbFieldx.currentIndex() if has_geom else None
             y_field = self.cbFieldy.currentIndex() if has_geom else None
             if not layerName:
-                self.warning(self.tr(u'Layer name is empty'))
-                self.ed_layerName.setFocus()
+                layerName = self._default_layer_name
+                self.ed_layerName.setText(layerName)
             try:
                 data = self.model.convert_data(x_field, y_field)
             except ConvertError as e:
@@ -153,7 +168,7 @@ class LayerFromClipboardDialog(QDialog, FORM_CLASS):
                 selection.select(index, index)
                 self.tableView.scrollTo(index)
                 self.tableView.selectionModel().select(
-                    selection, QItemSelectionModel.ClearAndSelect)
+                    selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
                 self.warning( str(e))
             except Exception as e:
                 T, V, TB = sys.exc_info()
@@ -172,8 +187,8 @@ class FieldTypeDelegate(QStyledItemDelegate):
     def createEditor(self, parent, option, index):
         if index.row() > 0: return
         editor = QComboBox(parent)
-        for c, text in enumerate(Field.FIELD_DATA_TYPES):
-            editor.addItem(text, c)
+        for c in range(len(Field.FIELD_DATA_TYPES)):
+            editor.addItem(Field.type_name(c), c)
         editor.setAutoFillBackground(True)
         return editor
 

@@ -135,6 +135,22 @@
               </widget>
              </item>
              <item>
+              <widget class="QCheckBox" name="cb_useHtml">
+               <property name="enabled">
+                <bool>false</bool>
+               </property>
+               <property name="toolTip">
+                <string>Spreadsheets and web browsers also copy the data as an HTML table, which keeps intact the cells that contain separators or line breaks</string>
+               </property>
+               <property name="text">
+                <string>Use HTML table when available</string>
+               </property>
+               <property name="checked">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
               <spacer name="horizontalSpacer">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>

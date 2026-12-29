@@ -9,8 +9,10 @@
 [general]
 name=Layer From Clipboard
 qgisMinimumVersion=3.0
+qgisMaximumVersion=4.99
+supportsQt6=True
 description=Create layer from clipboard data
-version=0.12
+version=0.13
 author=Jorge Almaraz
 email=jalmmor@gmail.com
 
@@ -24,10 +26,20 @@ repository=https://github.com/jalmmor/layerfromclipboard
 
 # Uncomment the following line and add your changelog:
 changelog=
-Version 0.12
-  -Fixed a bug in data type check
-changelog=Version 0.11
-  -Fixed a bug in windows on load dialog ui
+  Version 0.13
+    -Compatible with QGIS 4 (Qt6)
+    -Paste HTML tables (spreadsheets, web browsers)
+    -Quoted fields in delimited text
+    -New field types: Integer (64 bit), Date and Boolean
+    -Codes with leading zeros are kept as text
+    -Integer columns with empty cells are no longer read as Double
+    -Fixed custom separators with special characters (|, ., +...)
+    -Faster layer creation
+    -Toolbar is removed when the plugin is unloaded
+  Version 0.12
+    -Fixed a bug in data type check
+  Version 0.11
+    -Fixed a bug in windows on load dialog ui
 
 # Tags are comma separated with spaces allowed
 tags=python,vector,clipboard
