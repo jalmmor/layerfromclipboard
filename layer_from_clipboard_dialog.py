@@ -44,13 +44,36 @@ class LayerFromClipboardDialog(QDialog, FORM_CLASS):
         self.btPaste.clicked.connect(self.paste_from_clipboard)
         self.btCreate.clicked.connect(self.create_layer)
         self.gbGeom.toggled.connect(self.updateControls)
-        self.cb_crs.setCrs(QgsProject.instance().crs())  # .authid()
+        # The dialog is created at QGIS startup, before the project has a CRS:
+        # take the project CRS each time the dialog is shown, unless the user picked another one
+        self._crs_follows_project = True
+        self._setting_crs = False
+        self.cb_crs.crsChanged.connect(self._crs_changed)
+        QgsProject.instance().cleared.connect(self._project_cleared)  # also emitted when a project is opened
         self.cb_useHtml.toggled.connect(self.optionsChanged)
         self.model = None
         self._clip_text = None
         self._clip_rows = None
         self._default_layer_name = self.ed_layerName.text()
         self.tableView.setItemDelegate(FieldTypeDelegate(self.tableView))
+    def showEvent(self, event):
+        self.sync_project_crs()
+        super(LayerFromClipboardDialog, self).showEvent(event)
+
+    def sync_project_crs(self):
+        project_crs = QgsProject.instance().crs()
+        if self._crs_follows_project and project_crs.isValid():
+            self._setting_crs = True
+            self.cb_crs.setCrs(project_crs)
+            self._setting_crs = False
+
+    def _crs_changed(self, crs):
+        if not self._setting_crs:
+            self._crs_follows_project = crs == QgsProject.instance().crs()
+
+    def _project_cleared(self):
+        self._crs_follows_project = True
+
     def warning(self,msg):
         QMessageBox.warning(self, self.tr(u'Paste from clipboard'), msg)
 

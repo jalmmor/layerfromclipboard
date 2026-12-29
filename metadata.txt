@@ -36,6 +36,7 @@ changelog=
     -Fixed custom separators with special characters (|, ., +...)
     -Faster layer creation
     -Toolbar is removed when the plugin is unloaded
+    -The dialog takes the project CRS when it is opened
   Version 0.12
     -Fixed a bug in data type check
   Version 0.11
