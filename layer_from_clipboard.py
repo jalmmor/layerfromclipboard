@@ -19,7 +19,7 @@ except ImportError:
     from qgis.PyQt.QtWidgets import QAction  # Qt5 (QGIS 3)
 
 # Initialize Qt resources from file resources.py
-from .resources import *
+from . import resources  # noqa: F401  (registers the plugin icon)
 # Import the code for the dialog
 from .layer_from_clipboard_dialog import LayerFromClipboardDialog
 import os.path
